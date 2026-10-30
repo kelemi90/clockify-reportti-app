@@ -1,0 +1,11 @@
+# Ohita kaikki...
+*
+ 
+# ...paitsi nämä tiedostot
+!.gitignore
+!README.md
+!requirements.txt
+!clockify_app.py
+!clockify_raportti.py
+!build_exe.bat
+!.env.example

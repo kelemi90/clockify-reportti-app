@@ -1,0 +1,5 @@
+requests
+reportlab
+python-dotenv
+questionary>=2.0
+pyinstaller
