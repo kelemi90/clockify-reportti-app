@@ -28,12 +28,13 @@ Liikut valikossa nuolinäppäimillä ja Enterillä hyväksyt valinnan. Pitkäss�
 
 ## API haku
 
-Mene Clockifyssä seuraavasti
-<https://app.clockify.me/user/preferences#advanced>
--> Oma profiili
--> Preferences
--> Advanced
--> API -> Manage API.
+1. Kirjaudu Clockifyyn ja avaa <https://app.clockify.me/user/preferences#advanced>
+(tai valitse oikeasta yläkulmasta **Oma profiili**).
+2. Valitse **Preferences**.
+3. Valitse **Advanced**.
+4. Mene kohtaan **API** ja paina **Manage API**.
+5. Luo uusi API-avain. Voit nimetä sen niin, että se liittyy tähän projektiin.
+6. Kopioi avain ja tallenna se talteen heti, sillä et saa samaa avainta enää uudelleen.
 
 Luo täällä uusi API-avain, voit nimetä sen niin että se liittyy tähän projektiin.
 Kun saat API-avaimen, kirjoita se ylös talteen, sillä et saa enää samaa avainta uudelleen.
