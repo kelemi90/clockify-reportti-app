@@ -9,8 +9,8 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v hdiutil >/dev/null 2>&1; then
-  echo "hdiutil puuttuu. Käynnistä macOS-paketti macOS-tietokoneella."
+if ! command -v diskutil >/dev/null 2>&1; then
+  echo "diskutil puuttuu. Käynnistä macOS-paketti macOS-tietokoneella."
   exit 1
 fi
 
@@ -24,11 +24,10 @@ python -m pip install -r requirements.txt
 python -m PyInstaller --noconfirm --clean ClockifyRaportti-mac.spec
 
 mkdir -p dist
-hdiutil create \
-  -ov \
-  -format UDZO \
-  -volname "Clockify-Raportti" \
-  -srcfolder dist/ClockifyRaportti.app \
+diskutil image create from \
+  --format UDZO \
+  --volumeName "Clockify-Raportti" \
+  dist/ClockifyRaportti.app \
   dist/ClockifyRaportti-1.0.0.dmg
 
 rm -rf build dist/ClockifyRaportti.app __pycache__ .venv-build-macos
