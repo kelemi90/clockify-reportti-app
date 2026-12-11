@@ -8,4 +8,14 @@
 !clockify_app.py
 !clockify_raportti.py
 !build_exe.bat
+!ClockifyRaportti.spec
+!ClockifyRaportti.iss
+!ClockifyRaportti-mac.spec
+!build_macos.sh
 !.env.example
+build/
+dist/
+__pycache__/
+*.pyc
+*.dmg
+.venv-build-macos/

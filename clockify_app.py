@@ -6,6 +6,7 @@ Käyttää clockify_raportti.py:n funktioita. Paketoidaan .exe:ksi build_exe.bat
 import os
 import re
 import sys
+import subprocess
 import traceback
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,10 +18,21 @@ from dotenv import load_dotenv, set_key
 import clockify_raportti as c
 
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+
 def base_dir() -> Path:
-    """Kansio, jossa .exe (tai skripti) sijaitsee. Sinne tallennetaan .env ja PDF:t."""
+    """Käyttäjäkohtainen asetuskansio asennetulle sovellukselle."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
+        if sys.platform == "darwin":
+            return Path.home() / "Library" / "Application Support" / "ClockifyRaportti"
+        app_data = os.environ.get("LOCALAPPDATA")
+        if app_data:
+            return Path(app_data) / "ClockifyRaportti"
+        return Path.home() / "AppData" / "Local" / "ClockifyRaportti"
     return Path(__file__).parent
 
 
@@ -34,10 +46,12 @@ def ask(question):
 
 def ensure_api_key() -> dict:
     env_path = base_dir() / ".env"
+    env_path.parent.mkdir(parents=True, exist_ok=True)
     load_dotenv(env_path)
     key = os.environ.get("CLOCKIFY_API_KEY")
     if not key:
-        print("API-avainta ei löytynyt. Sen saa Clockifysta: Profile settings → API.")
+        print("API-avainta ei löytynyt. Hae se Clockifysta:")
+        print("https://app.clockify.me/manage-api-keys")
         key = ask(questionary.password("Liitä Clockify API-avain:")).strip()
         if not key:
             sys.exit("API-avain puuttuu.")
@@ -152,6 +166,12 @@ def run():
         project = None
 
     period = choose_period()
+    per_user = ask(questionary.select(
+        "Miten raportti luodaan?",
+        choices=[
+            questionary.Choice("Yksi yhteinen PDF koko ryhmälle", value=False),
+            questionary.Choice("Oma PDF jokaiselle henkilölle", value=True),
+        ]))
     out_dir = choose_output_dir()
     ids = [project["id"]] if project else None
     names = [project["name"]] if project else None
@@ -163,22 +183,43 @@ def run():
         users, first = c.fetch_all_time(headers, ws["id"], ids, progress=prog)
         start = end = date.today()
         label = f"Koko ajalta ({first.strftime('%m/%Y')} alkaen)" if first else "Koko ajalta"
-        out = out_dir / f"tiimiraportti_{slug}_koko_aika.pdf"
+        report_base = f"tiimiraportti_{slug}_koko_aika"
     else:
         start, end = period
         users = c.fetch_range(headers, ws["id"], start, end, ids, progress=prog)
         label = None
-        out = out_dir / f"tiimiraportti_{slug}_{start.isoformat()}_{end.isoformat()}.pdf"
+        report_base = f"tiimiraportti_{slug}_{start.isoformat()}_{end.isoformat()}"
 
     if not users:
         print("Valitulla ajanjaksolla ei löytynyt kirjattuja tunteja.")
         return
 
-    c.build_pdf(users, ws["name"], start, end, str(out), names, period_label=label)
-    print(f"\nRaportti luotu: {out}")
+    if per_user:
+        used_names = {}
+        for user in users:
+            filename = c.safe_filename(user["name"])
+            used_names[filename] = used_names.get(filename, 0) + 1
+            if used_names[filename] > 1:
+                filename = f"{filename}_{used_names[filename]}"
+            out = out_dir / f"{report_base}_{filename}.pdf"
+            c.build_pdf([user], ws["name"], start, end, str(out), names,
+                        period_label=label, per_user=True)
+            print(f"Raportti luotu: {out}")
+        if sys.platform == "win32" and ask(questionary.confirm(
+                "Avataanko raporttikansio?", default=True)):
+            os.startfile(out_dir)  # noqa: S606
+        elif sys.platform == "darwin" and ask(questionary.confirm(
+                "Avataanko raporttikansio?", default=True)):
+            subprocess.run(["open", str(out_dir)], check=False)
+    else:
+        out = out_dir / f"{report_base}.pdf"
+        c.build_pdf(users, ws["name"], start, end, str(out), names, period_label=label)
+        print(f"\nRaportti luotu: {out}")
 
-    if sys.platform == "win32" and ask(questionary.confirm("Avataanko PDF?", default=True)):
-        os.startfile(out)  # noqa: S606
+        if sys.platform == "win32" and ask(questionary.confirm("Avataanko PDF?", default=True)):
+            os.startfile(out)  # noqa: S606
+        elif sys.platform == "darwin" and ask(questionary.confirm("Avataanko PDF?", default=True)):
+            subprocess.run(["open", str(out)], check=False)
 
 
 def pause():

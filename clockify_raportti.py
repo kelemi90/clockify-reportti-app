@@ -9,6 +9,7 @@ Käyttö:    luo .env-tiedosto, jossa rivi CLOCKIFY_API_KEY=oma_avain
            python clockify_raportti.py                      # edellinen kuukausi
            python clockify_raportti.py --start 2026-10-01 --end 2026-10-31
            python clockify_raportti.py --workspace <ID> --out raportti.pdf
+           python clockify_raportti.py --per-user  # erillinen PDF jokaiselle
            python clockify_raportti.py --list-workspaces    # listaa työtilat
            python clockify_raportti.py --workspace "Nimi" --list-projects
            python clockify_raportti.py --list-projects      # listaa projektit
@@ -19,6 +20,7 @@ Käyttö:    luo .env-tiedosto, jossa rivi CLOCKIFY_API_KEY=oma_avain
 """
 import argparse
 import os
+import re
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -205,18 +207,30 @@ def fmt(seconds):
     return f"{h}:{rem // 60:02d} h"
 
 
+def safe_filename(value):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value).strip(" .")
+    if not name:
+        name = "henkilo"
+    if name.upper() in {"CON", "PRN", "AUX", "NUL"} or re.fullmatch(
+            r"(COM|LPT)[1-9]", name, re.IGNORECASE):
+        name = f"_{name}"
+    return name
+
+
 def build_pdf(users, workspace_name, start, end, out_path, project_names=None,
-              period_label=None):
+              period_label=None, per_user=False):
     styles = getSampleStyleSheet()
     title = ParagraphStyle("T", parent=styles["Title"], fontSize=20, spaceAfter=4)
     sub = ParagraphStyle("S", parent=styles["Normal"], textColor=colors.grey, spaceAfter=14)
     h2 = ParagraphStyle("H", parent=styles["Heading3"], spaceBefore=10, spaceAfter=4)
+    report_title = ("Henkilökohtainen työaikaraportti" if per_user
+                    else "Tiimin työaikaraportti")
 
     doc = SimpleDocTemplate(out_path, pagesize=A4, leftMargin=20 * mm,
                             rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
-                            title="Tiimin työaikaraportti", author="Clockify-raportti")
+                            title=report_title, author="Clockify-raportti")
     story = [
-        Paragraph("Tiimin työaikaraportti", title),
+        Paragraph(report_title, title),
         Paragraph(f"{workspace_name} &nbsp;|&nbsp; "
                   + (period_label or f"{start.strftime('%d.%m.%Y')} – {end.strftime('%d.%m.%Y')}"),
                   sub),
@@ -226,13 +240,18 @@ def build_pdf(users, workspace_name, start, end, out_path, project_names=None,
 
     # Yhteenvetotaulukko
     total = sum(u["seconds"] for u in users)
-    rows = [["Tiimiläinen", "Aika", "Osuus"]]
+    rows = [["Henkilö", "Aika"] if per_user else ["Tiimiläinen", "Aika", "Osuus"]]
     for u in users:
         share = (u["seconds"] / total * 100) if total else 0
-        rows.append([u["name"], fmt(u["seconds"]), f"{share:.0f} %"])
-    rows.append(["Yhteensä", fmt(total), "100 %" if total else "–"])
+        row = [u["name"], fmt(u["seconds"])]
+        if not per_user:
+            row.append(f"{share:.0f} %")
+        rows.append(row)
+    rows.append(["Yhteensä", fmt(total)] +
+                ([] if per_user else ["100 %" if total else "–"]))
 
-    t = Table(rows, colWidths=[90 * mm, 40 * mm, 30 * mm], repeatRows=1)
+    t = Table(rows, colWidths=([110 * mm, 40 * mm] if per_user
+                               else [90 * mm, 40 * mm, 30 * mm]), repeatRows=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F4E79")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -288,7 +307,9 @@ def main():
     p.add_argument("--end", type=date.fromisoformat, help="YYYY-MM-DD")
     p.add_argument("--workspace", help="Työtilan nimi tai ID (oletus: ensimmäinen)")
     p.add_argument("--list-workspaces", action="store_true", help="Listaa työtilat ja lopeta")
-    p.add_argument("--out", help="PDF-tiedoston nimi")
+    p.add_argument("--out", help="PDF-tiedoston nimi (--per-user lisää nimeen henkilön)")
+    p.add_argument("--per-user", action="store_true",
+                   help="Luo jokaiselle henkilölle oman PDF-raportin")
     p.add_argument("--project", action="append", default=[],
                    help="Projektin nimi (voi antaa useita kertoja)")
     p.add_argument("--all-time", action="store_true", help="Koko ajalta (ei aikarajausta)")
@@ -332,14 +353,32 @@ def main():
     prog = lambda d: print(f"Haetaan {d.strftime('%m/%Y')}…", file=sys.stderr)
     if a.all_time:
         users, first = fetch_all_time(headers, ws_id, ids, progress=prog)
-        out = a.out or "tiimiraportti_koko_aika.pdf"
         label = f"Koko ajalta ({first.strftime('%m/%Y')} alkaen)" if first else "Koko ajalta"
-        build_pdf(users, ws_name, start, end, out, names, period_label=label)
+        default_out = "tiimiraportti_koko_aika.pdf"
     else:
         users = fetch_range(headers, ws_id, start, end, ids, progress=prog)
-        out = a.out or f"tiimiraportti_{start.isoformat()}_{end.isoformat()}.pdf"
-        build_pdf(users, ws_name, start, end, out, names)
-    print(f"Raportti luotu: {out}")
+        label = None
+        default_out = f"tiimiraportti_{start.isoformat()}_{end.isoformat()}.pdf"
+
+    if a.per_user:
+        base, extension = os.path.splitext(a.out or default_out)
+        extension = extension or ".pdf"
+        used_names = {}
+        for user in users:
+            filename = safe_filename(user["name"])
+            used_names[filename] = used_names.get(filename, 0) + 1
+            if used_names[filename] > 1:
+                filename = f"{filename}_{used_names[filename]}"
+            out = f"{base}_{filename}{extension}"
+            build_pdf([user], ws_name, start, end, out, names,
+                      period_label=label, per_user=True)
+            print(f"Raportti luotu: {out}")
+        if not users:
+            print("Raporttiin ei löytynyt henkilöitä.")
+    else:
+        out = a.out or default_out
+        build_pdf(users, ws_name, start, end, out, names, period_label=label)
+        print(f"Raportti luotu: {out}")
 
 
 if __name__ == "__main__":
